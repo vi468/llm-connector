@@ -133,3 +133,29 @@ test('LLM-PROTOCOL #9: расход токенов — null значит «пр�
   // Отрицательные и не-числа не должны доезжать до отчёта о стоимости.
   assert.equal(normalizeUsage({ prompt_tokens: -1, completion_tokens: 'много' }), null);
 });
+
+test('LLM-PROTOCOL #10: пустой ответ несёт расход — токены за него уже списаны', () => {
+  assert.throws(
+    () => parseChatResponse({ choices: [{ message: { content: '' }, finish_reason: 'length' }], usage: { prompt_tokens: 10, completion_tokens: 200 } }),
+    error => {
+      assert.equal(error.code, 'empty');
+      // Без расхода в ошибке приложение не посчитает, сколько стоил сбой, и в
+      // отчёте «сколько реплика стоила» будет занижение.
+      assert.deepEqual(error.usage, { input: 10, output: 200, cached: 0, reasoning: 0, cacheKnown: false });
+      assert.equal(error.finishReason, 'length');
+      return true;
+    }
+  );
+});
+
+test('LLM-PROTOCOL #11: у Claude пустой ответ тоже с расходом', () => {
+  assert.throws(
+    () => parseMessagesResponse({ content: [], stop_reason: 'max_tokens', usage: { input_tokens: 4, output_tokens: 9 } }),
+    error => {
+      assert.equal(error.code, 'empty');
+      assert.equal(error.usage.output, 9);
+      assert.equal(error.finishReason, 'length');
+      return true;
+    }
+  );
+});

@@ -290,3 +290,24 @@ test('LLM-NET #12: «свой шлюз» без адреса не угадыва
 
   assert.equal(fetchImpl.calls.length, 0);
 });
+
+test('LLM-NET #15: локальному серверу модель можно не указывать, облаку — нет', async () => {
+  const fetchImpl = fakeFetch({ body: OPENAI_OK });
+
+  // LM Studio отвечает загруженной моделью: пустое имя для него законно.
+  const result = await complete({ provider: 'lmstudio', model: '', prompt: 'x', fetchImpl });
+  assert.equal(result.text, 'Готово');
+  const body = JSON.parse(fetchImpl.calls[0].init.body);
+  assert.equal(body.model, '');
+  assert.equal('Authorization' in fetchImpl.calls[0].init.headers, false);
+
+  // А у облака пустая модель — недонастройка, о ней говорим сразу.
+  await assert.rejects(
+    () => complete({ provider: 'openai', apiKey: 'sk', model: '', prompt: 'x', fetchImpl: fakeFetch({ body: OPENAI_OK }) }),
+    error => {
+      assert.equal(error.code, 'config');
+      assert.match(error.message, /не выбрана модель/);
+      return true;
+    }
+  );
+});

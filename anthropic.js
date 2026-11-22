@@ -61,7 +61,7 @@ export function parseMessagesResponse(data, { provider = '', model = '', maxToke
   const usage = normalizeUsage(data?.usage, 'anthropic');
 
   if (!text) {
-    throw createError({
+    const error = createError({
       code: ERROR_CODES.EMPTY,
       provider,
       model,
@@ -69,6 +69,10 @@ export function parseMessagesResponse(data, { provider = '', model = '', maxToke
       detail: stopReason ? `stop_reason: ${stopReason}` : '',
       maxTokens: maxTokens || CLAUDE_DEFAULT_MAX_TOKENS
     });
+    // Списанные за пустой ответ токены — часть расхода, а не мусор.
+    error.usage = usage;
+    error.finishReason = finishReason;
+    throw error;
   }
 
   return { text, finishReason, usage, truncated: finishReason === 'length' };

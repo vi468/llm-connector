@@ -101,7 +101,7 @@ export function parseChatResponse(data, { provider = '', model = '', maxTokens =
   const usage = normalizeUsage(data?.usage, 'openai');
 
   if (!text.trim() && toolCalls.length === 0) {
-    throw createError({
+    const error = createError({
       code: ERROR_CODES.EMPTY,
       provider,
       model,
@@ -109,6 +109,11 @@ export function parseChatResponse(data, { provider = '', model = '', maxTokens =
       detail: finishReason ? `finish_reason: ${finishReason}` : '',
       maxTokens
     });
+    // Токены за пустой ответ провайдер уже списал, и приложение не должно их
+    // терять: без расхода в ошибке «сколько стоил этот сбой» не посчитать.
+    error.usage = usage;
+    error.finishReason = finishReason;
+    throw error;
   }
 
   // Ответ есть, но оборван по лимиту: текст возвращаем, а пометку — наверх.

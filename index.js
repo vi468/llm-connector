@@ -30,6 +30,7 @@ export {
   isKeylessProvider,
   providerIssues
 } from './providers.js';
+export { extractMessageText, normalizeUsage } from './text.js';
 export {
   ERROR_CODES,
   codeForStatus,
@@ -178,8 +179,11 @@ function prepareCall({ provider, apiKey = '', model = '', chatUrl = '', prompt =
     throw createError({ code: ERROR_CODES.CONFIG, provider: def.label, detail: 'не задан адрес API' });
   }
 
+  // У локального сервера модель можно не указывать: LM Studio отвечает той,
+  // что загружена, и пустое имя для него — законный запрос. У облачного
+  // провайдера пустая модель — это недонастройка, и говорим об этом сразу.
   const selected = String(model || '').trim();
-  if (!selected) {
+  if (!selected && !def.local) {
     throw createError({ code: ERROR_CODES.CONFIG, provider: def.label, detail: 'не выбрана модель' });
   }
 
@@ -400,7 +404,7 @@ export async function stream({
     }
 
     if (!collected.text.trim() && collected.toolCalls.length === 0) {
-      throw createError({
+      const error = createError({
         code: ERROR_CODES.EMPTY,
         provider: def.label,
         model: selected,
@@ -408,6 +412,10 @@ export async function stream({
         detail: collected.finishReason ? `finish_reason: ${collected.finishReason}` : '',
         maxTokens: budget
       });
+      // Поток тоже тратит токены впустую — расход прикладываем к ошибке.
+      error.usage = normalizeUsage(collected.usage, def.protocol === 'anthropic' ? 'anthropic' : 'openai');
+      error.finishReason = collected.finishReason;
+      throw error;
     }
 
     return {
