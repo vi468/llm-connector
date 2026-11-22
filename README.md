@@ -54,6 +54,42 @@ cp -r llm-connector ~/dev/<расширение>/llm
 | `timeoutMs` | 60 000 облако, 180 000 локально | холодный старт локальной модели — десятки секунд |
 | `fetchImpl` | `globalThis.fetch` | подмена для тестов |
 
+### `stream({ ...то же, onEvent })`
+
+Тот же запрос, но текст приходит по мере генерации: панель показывает «пишу…» и
+живой текст вместо спиннера. Возвращает `{ text, usage, finishReason, toolCalls, truncated }`.
+
+```js
+const { text } = await stream({
+  provider: 'openrouter',
+  apiKey,
+  model,
+  prompt,
+  extra: { usage: { include: true } },   // расход в потоке просят только так
+  onEvent: (event) => {
+    // {type: 'text' | 'tool' | 'usage' | 'finish' | 'error'}
+    if (event.type === 'text') paint(event.text);
+  }
+});
+```
+
+События нейтральные: рисовать из них интерфейс — дело приложения. Таймаут потока
+180 000 мс (ответ может честно писаться минутами), переопределяется `timeoutMs`.
+
+### Инструменты
+
+```js
+await complete({ ... , tools: [{ type: 'function', function: { name, description, parameters } }] });
+// → { text: '', toolCalls: [{ id, name, arguments }], finishReason: 'tool_calls' }
+```
+
+Поддержаны у OpenAI-совместимых провайдеров. У Anthropic свой формат описания
+инструментов, и притворяться, что он такой же, модуль не станет: вызов с `tools`
+для него — ошибка `config`, а не молча сломанный запрос.
+
+Поля конкретного шлюза (`session_id` у OpenRouter, `reasoning`, `stream_options`)
+передаются через `extra` — модуль их не выдумывает.
+
 ### `listModels({ provider, apiKey, modelsUrl, timeoutMs, fetchImpl })`
 
 Возвращает `[{ id, label, contextWindow }]`. Это подсказка, а не гарантия: у
@@ -78,6 +114,11 @@ cp -r llm-connector ~/dev/<расширение>/llm
 
 `isRetryable(code)` — повторять ли запрос. Решение о повторах остаётся у
 приложения: это про деньги, а не про протокол.
+
+`usage` в ответе: `{ input, output, cached, reasoning, cacheKnown, cost? }`.
+`cacheKnown: false` значит «провайдер о кэше промолчал», а не «кэш не работал»;
+`cost` приходит только у OpenRouter — остальные цену не сообщают вовсе, и
+подставлять ноль вместо «неизвестно» нельзя.
 
 ## Чего модуль не делает
 
@@ -139,7 +180,7 @@ node --test
 
 ## Ограничения
 
-- нет стриминга — для саммари он не нужен, а SSE-парсер это отдельный кусок кода;
-- нет tools / function calling;
+- инструменты только у OpenAI-совместимых провайдеров: у Anthropic свой формат,
+  и он честно не поддержан, а не «примерно работает»;
 - только текст: картинки и аудио не поддерживаются;
 - нет своего кеша моделей и политики повторов — это дело приложения.

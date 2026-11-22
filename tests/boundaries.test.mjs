@@ -99,8 +99,11 @@ test('LLM-BOUND #7: публичный договор — ровно переч�
     'LOCAL_TIMEOUT_MS',
     'MAX_MODEL_LIST',
     'PROVIDERS',
+    'STREAM_TIMEOUT_MS',
     'codeForStatus',
     'complete',
+    'createSseParser',
+    'createStreamCollector',
     'describeError',
     'getProvider',
     'isKeylessProvider',
@@ -108,7 +111,8 @@ test('LLM-BOUND #7: публичный договор — ровно переч�
     'listModels',
     'parseModelsResponse',
     'providerIssues',
-    'retryAfterMs'
+    'retryAfterMs',
+    'stream'
   ];
 
   return import('../index.js').then(module => {

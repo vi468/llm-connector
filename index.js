@@ -16,11 +16,13 @@ import { getProvider } from './providers.js';
 import { buildChatBody, parseChatResponse } from './openai.js';
 import { buildMessagesBody, parseMessagesResponse, CLAUDE_DEFAULT_MAX_TOKENS } from './anthropic.js';
 import { ERROR_CODES, codeForStatus, createError, retryAfterMs } from './errors.js';
-import { isChatModelId, contextWindowOf, modelLabel } from './text.js';
+import { isChatModelId, contextWindowOf, modelLabel, normalizeUsage } from './text.js';
+import { createStreamCollector } from './stream.js';
 
 // Единая входная точка: потребитель импортирует всё из './llm/index.js' и не
 // знает, как модуль разложен по файлам. Список экспортов закреплён тестом —
 // он и есть договор о том, что модуль обещает наружу.
+export { createSseParser, createStreamCollector } from './stream.js';
 export {
   PROVIDERS,
   DEFAULT_PROVIDER,
@@ -38,6 +40,11 @@ export {
 
 // Облако: обычный ответ модели за 60 секунд не приходит только при сбое.
 export const DEFAULT_TIMEOUT_MS = 60_000;
+
+// Поток живёт дольше обычного вызова: текст идёт всё время, пока модель пишет,
+// и «Сжать» на длинной истории честно занимает минуты. Таймаут здесь — страховка
+// от зависшего соединения, а не ограничение на длину ответа.
+export const STREAM_TIMEOUT_MS = 180_000;
 
 // Локальный сервер: первый запрос грузит модель в память, это десятки секунд.
 export const LOCAL_TIMEOUT_MS = 180_000;
@@ -153,18 +160,14 @@ function errorDetail(text) {
  * `prompt` — обычный путь: system-промпт плюс один пользовательский текст.
  * `messages` — запасной, если понадобится диалог.
  */
-export async function complete({
-  provider,
-  apiKey = '',
-  model = '',
-  system = '',
-  prompt = '',
-  messages = [],
-  maxTokens = 0,
-  chatUrl = '',
-  timeoutMs = 0,
-  fetchImpl
-} = {}) {
+/**
+ * Общая проверка перед запросом — одна на обычный вызов и на поток.
+ *
+ * Продублированная, она однажды разойдётся: поток начнёт принимать запрос без
+ * модели, а обычный вызов уже нет (или наоборот), и человек увидит разное
+ * поведение одной и той же кнопки.
+ */
+function prepareCall({ provider, apiKey = '', model = '', chatUrl = '', prompt = '', messages = [], tools = [] }) {
   const def = getProvider(provider);
   if (!def) {
     throw createError({ code: ERROR_CODES.CONFIG, provider: String(provider || ''), detail: 'провайдер не выбран' });
@@ -175,7 +178,7 @@ export async function complete({
     throw createError({ code: ERROR_CODES.CONFIG, provider: def.label, detail: 'не задан адрес API' });
   }
 
-  const selected = String(model || '').trim() || def.defaultModel || '';
+  const selected = String(model || '').trim();
   if (!selected) {
     throw createError({ code: ERROR_CODES.CONFIG, provider: def.label, detail: 'не выбрана модель' });
   }
@@ -189,10 +192,46 @@ export async function complete({
     ? messages
     : [{ role: 'user', content: String(prompt ?? '') }];
 
-  const hasText = list.some(message => String(message?.content || '').trim());
-  if (!hasText) {
+  const hasContent = list.some(message =>
+    String(message?.content ?? '').trim()
+    || (Array.isArray(message?.tool_calls) && message.tool_calls.length > 0)
+    || message?.tool_call_id);
+  if (!hasContent) {
     throw createError({ code: ERROR_CODES.CONFIG, provider: def.label, detail: 'пустой запрос' });
   }
+
+  // Инструменты у Anthropic — другой формат (input_schema, блоки content), и
+  // притворяться, что он такой же, значит молча ломать вызов. Пока не поддержано —
+  // говорим прямо, а не отправляем OpenAI-описание чужому протоколу.
+  if (Array.isArray(tools) && tools.length > 0 && def.protocol !== 'openai') {
+    throw createError({
+      code: ERROR_CODES.CONFIG,
+      provider: def.label,
+      model: selected,
+      detail: 'инструменты поддержаны только у OpenAI-совместимых провайдеров'
+    });
+  }
+
+  return { def, url, selected, key, list };
+}
+
+export async function complete({
+  provider,
+  apiKey = '',
+  model = '',
+  system = '',
+  prompt = '',
+  messages = [],
+  maxTokens = 0,
+  temperature,
+  tools = [],
+  toolChoice,
+  extra = {},
+  chatUrl = '',
+  timeoutMs = 0,
+  fetchImpl
+} = {}) {
+  const { def, url, selected, key, list } = prepareCall({ provider, apiKey, model, chatUrl, prompt, messages, tools });
 
   const headers = authHeaders(def, key);
   const budget = Math.round(Number(maxTokens) || 0);
@@ -213,7 +252,9 @@ export async function complete({
         model: selected,
         system,
         messages: list,
-        maxTokens: budget || CLAUDE_DEFAULT_MAX_TOKENS
+        maxTokens: budget || CLAUDE_DEFAULT_MAX_TOKENS,
+        temperature,
+        extra
       })
     });
     return parseMessagesResponse(data, {
@@ -225,9 +266,172 @@ export async function complete({
 
   const data = await requestJson({
     ...request,
-    body: buildChatBody({ model: selected, system, messages: list, maxTokens: budget })
+    body: buildChatBody({
+      model: selected,
+      system,
+      messages: list,
+      maxTokens: budget,
+      temperature,
+      tools,
+      toolChoice,
+      extra
+    })
   });
   return parseChatResponse(data, { provider: def.label, model: selected, maxTokens: budget });
+}
+
+/**
+ * Поток: тот же запрос, но текст приходит событиями по мере генерации.
+ *
+ * Зачем это вообще нужно, если ответ тот же: панель показывает «пишу…» и живой
+ * текст, а не спиннер на полминуты. Токенов и денег столько же — меняется
+ * ощущение ожидания и возможность оборвать генерацию.
+ *
+ * `onEvent` получает нейтральные события `{type: 'text'|'tool'|'usage'|'finish'}`;
+ * рисовать из них интерфейс — дело приложения.
+ */
+export async function stream({
+  provider,
+  apiKey = '',
+  model = '',
+  system = '',
+  prompt = '',
+  messages = [],
+  maxTokens = 0,
+  temperature,
+  tools = [],
+  toolChoice,
+  extra = {},
+  chatUrl = '',
+  timeoutMs = 0,
+  onEvent,
+  fetchImpl
+} = {}) {
+  const { def, url, selected, key, list } = prepareCall({ provider, apiKey, model, chatUrl, prompt, messages, tools });
+
+  const doFetch = fetchImpl || globalThis.fetch;
+  if (typeof doFetch !== 'function') {
+    throw createError({ code: ERROR_CODES.CONFIG, provider: def.label, detail: 'fetch недоступен' });
+  }
+
+  const asked = Number(timeoutMs);
+  const duration = Number.isFinite(asked) && asked > 0 ? asked : STREAM_TIMEOUT_MS;
+  const budget = Math.round(Number(maxTokens) || 0);
+
+  // Поток живёт дольше обычного вызова, поэтому таймаут здесь — страховка от
+  // зависшего соединения, а не ограничение на длину ответа.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), duration);
+
+  const headers = { ...authHeaders(def, key), Accept: 'text/event-stream' };
+  const body = def.protocol === 'anthropic'
+    ? buildMessagesBody({
+      model: selected,
+      system,
+      messages: list,
+      maxTokens: budget || CLAUDE_DEFAULT_MAX_TOKENS,
+      temperature,
+      extra,
+      stream: true
+    })
+    : buildChatBody({
+      model: selected,
+      system,
+      messages: list,
+      maxTokens: budget,
+      temperature,
+      tools,
+      toolChoice,
+      extra,
+      stream: true
+    });
+
+  try {
+    const response = await doFetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      signal: controller.signal
+    });
+
+    if (!response.ok) {
+      const text = await response.text().catch(() => '');
+      throw createError({
+        code: codeForStatus(response.status),
+        provider: def.label,
+        model: selected,
+        status: response.status,
+        detail: errorDetail(text),
+        retryAfter: retryAfterMs(response.headers)
+      });
+    }
+
+    const reader = response.body?.getReader?.();
+    if (!reader) {
+      throw createError({
+        code: ERROR_CODES.NETWORK,
+        provider: def.label,
+        model: selected,
+        local: Boolean(def.local),
+        detail: 'провайдер не прислал поток'
+      });
+    }
+
+    const collector = createStreamCollector({ onEvent: onEvent || (() => {}) });
+    const decoder = new TextDecoder();
+
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      collector.push(decoder.decode(value, { stream: true }));
+    }
+
+    const collected = collector.finish();
+
+    // Ошибка приходит внутри потока при HTTP 200 и выглядит как обычное событие.
+    if (collected.error) {
+      throw createError({
+        code: ERROR_CODES.HTTP,
+        provider: def.label,
+        model: selected,
+        status: 200,
+        detail: collected.error
+      });
+    }
+
+    if (!collected.text.trim() && collected.toolCalls.length === 0) {
+      throw createError({
+        code: ERROR_CODES.EMPTY,
+        provider: def.label,
+        model: selected,
+        status: 200,
+        detail: collected.finishReason ? `finish_reason: ${collected.finishReason}` : '',
+        maxTokens: budget
+      });
+    }
+
+    return {
+      text: collected.text,
+      usage: normalizeUsage(collected.usage, def.protocol === 'anthropic' ? 'anthropic' : 'openai'),
+      finishReason: collected.finishReason,
+      toolCalls: collected.toolCalls,
+      truncated: collected.finishReason === 'length'
+    };
+  } catch (error) {
+    // Наши ошибки уже объяснены — отдаём как есть.
+    if (error?.userMessage) throw error;
+
+    const aborted = error && (error.name === 'AbortError' || error.code === 'ABORT_ERR');
+    throw createError({
+      code: aborted ? ERROR_CODES.TIMEOUT : ERROR_CODES.NETWORK,
+      provider: def.label,
+      model: selected,
+      local: Boolean(def.local),
+      detail: aborted ? `поток не закрылся за ${Math.round(duration / 1000)} с` : String(error?.message || error)
+    });
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // Список моделей бывает и в {data:[…]}, и в {models:[…]}: формат OpenAI не

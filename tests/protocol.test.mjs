@@ -40,7 +40,7 @@ test('LLM-PROTOCOL #3: ответ разбирается в текст, обры
   });
   assert.equal(ok.text, '<b>Заголовок</b>');
   assert.equal(ok.truncated, false);
-  assert.deepEqual(ok.usage, { input: 10, output: 5, reasoning: 0 });
+  assert.deepEqual(ok.usage, { input: 10, output: 5, cached: 0, reasoning: 0, cacheKnown: false });
 
   const cut = parseChatResponse({
     choices: [{ message: { content: 'Начало фра' }, finish_reason: 'length' }]
@@ -95,7 +95,7 @@ test('LLM-PROTOCOL #7: ответ Claude — блоки, обрыв зовётс
   });
   assert.equal(ok.text, 'Привет');
   assert.equal(ok.truncated, false);
-  assert.deepEqual(ok.usage, { input: 7, output: 3, reasoning: 0 });
+  assert.deepEqual(ok.usage, { input: 7, output: 3, cached: 0, reasoning: 0, cacheKnown: false });
 
   const cut = parseMessagesResponse({
     content: [{ type: 'text', text: 'Обрыв' }],
@@ -120,8 +120,16 @@ test('LLM-PROTOCOL #9: расход токенов — null значит «пр�
   assert.equal(normalizeUsage({}), null);
   assert.deepEqual(
     normalizeUsage({ prompt_tokens: 5, completion_tokens: 3, completion_tokens_details: { reasoning_tokens: 2 } }),
-    { input: 5, output: 3, reasoning: 2 }
+    { input: 5, output: 3, cached: 0, reasoning: 2, cacheKnown: false }
   );
+  // Кэш провайдер сообщил — значит cacheKnown, а не «кэш не работал».
+  assert.deepEqual(
+    normalizeUsage({ prompt_tokens: 100, completion_tokens: 10, prompt_tokens_details: { cached_tokens: 90 } }),
+    { input: 100, output: 10, cached: 90, reasoning: 0, cacheKnown: true }
+  );
+  // Цена — отдельно от токенов: «неизвестно» и «бесплатно» — разное.
+  assert.equal(normalizeUsage({ prompt_tokens: 1, completion_tokens: 1 }).cost, undefined);
+  assert.equal(normalizeUsage({ prompt_tokens: 1, completion_tokens: 1, cost: 0.00042 }).cost, 0.00042);
   // Отрицательные и не-числа не должны доезжать до отчёта о стоимости.
   assert.equal(normalizeUsage({ prompt_tokens: -1, completion_tokens: 'много' }), null);
 });

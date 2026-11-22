@@ -49,17 +49,45 @@ export function normalizeUsage(usage, kind = 'openai') {
   if (kind === 'anthropic') {
     const input = num(usage.input_tokens);
     const output = num(usage.output_tokens);
-    if (!input && !output) return null;
-    return { input, output, reasoning: 0 };
+    const cached = num(usage.cache_read_input_tokens);
+    if (!input && !output && !cached) return null;
+    // Поле о кэше может отсутствовать вовсе — тогда это «провайдер не сообщил»,
+    // а не «кэш не работал». Разницу несёт cacheKnown: без неё отчёт писал бы
+    // «кэш 0 %» там, где данных просто нет.
+    return {
+      input,
+      output,
+      cached,
+      reasoning: 0,
+      cacheKnown: 'cache_read_input_tokens' in usage
+    };
   }
 
   const input = num(usage.prompt_tokens);
   const output = num(usage.completion_tokens);
+  const cached = num(usage.prompt_tokens_details?.cached_tokens);
   // Размышления — часть completion_tokens, а не добавка: по этой цифре видно,
   // что весь лимит ушёл в монолог и текста не осталось.
   const reasoning = num(usage.completion_tokens_details?.reasoning_tokens);
-  if (!input && !output) return null;
-  return { input, output, reasoning };
+  if (!input && !output && !cached) return null;
+
+  const normalized = {
+    input,
+    output,
+    cached,
+    reasoning,
+    cacheKnown: Boolean(usage.prompt_tokens_details)
+  };
+
+  // Отдельно от токенов: OpenRouter считает стоимость сам и присылает готовой
+  // (`cost`, в долларах). У остальных поля нет вовсе — «неизвестно» и «бесплатно»
+  // разные вещи, поэтому ноль сюда не подставляем.
+  const cost = typeof usage.cost === 'number' && Number.isFinite(usage.cost) && usage.cost > 0
+    ? usage.cost
+    : null;
+  if (cost !== null) normalized.cost = cost;
+
+  return normalized;
 }
 
 // Модели, которые не умеют чат: эмбеддинги, распознавание речи, озвучка,

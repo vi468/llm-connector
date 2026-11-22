@@ -13,7 +13,15 @@ import { ERROR_CODES, createError } from './errors.js';
 // укладывается в это с запасом, а платим за сгенерированное, не за потолок.
 export const CLAUDE_DEFAULT_MAX_TOKENS = 4096;
 
-export function buildMessagesBody({ model, system = '', messages = [], maxTokens = 0 } = {}) {
+export function buildMessagesBody({
+  model,
+  system = '',
+  messages = [],
+  maxTokens = 0,
+  temperature,
+  extra = {},
+  stream = false
+} = {}) {
   const list = [];
 
   for (const message of messages) {
@@ -29,6 +37,13 @@ export function buildMessagesBody({ model, system = '', messages = [], maxTokens
   };
 
   if (system) body.system = String(system);
+  if (typeof temperature === 'number' && Number.isFinite(temperature)) body.temperature = temperature;
+  if (stream) body.stream = true;
+
+  for (const [key, value] of Object.entries(extra || {})) {
+    if (value === undefined || value === null) continue;
+    body[key] = value;
+  }
 
   return body;
 }
