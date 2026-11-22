@@ -1,0 +1,33 @@
+{
+  "name": "llm-connector",
+  "version": "1.0.0",
+  "description": "Подключение к LLM-провайдерам для расширений Chrome (MV3): один код на все провайдеры, список моделей с провайдера, ошибки по кодам",
+  "type": "module",
+  "exports": "./index.js",
+  "files": [
+    "*.js",
+    "README.md",
+    "VERSION"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/vi468/llm-connector.git"
+  },
+  "keywords": [
+    "chrome-extension",
+    "manifest-v3",
+    "llm",
+    "openai",
+    "anthropic",
+    "openrouter",
+    "ollama",
+    "lm-studio"
+  ]
+}
