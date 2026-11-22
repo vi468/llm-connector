@@ -188,7 +188,9 @@ function prepareCall({ provider, apiKey = '', model = '', chatUrl = '', prompt =
   }
 
   const key = String(apiKey ?? '').trim();
-  if (def.needsKey && !key) {
+  // keyOptional — «ключ бывает, но не обязателен»: у своего шлюза авторизация
+  // может быть выключена, и требовать ключ значило бы не дать подключиться.
+  if (def.needsKey && !def.keyOptional && !key) {
     throw createError({ code: ERROR_CODES.CONFIG, provider: def.label, detail: 'нет ключа' });
   }
 
@@ -516,7 +518,7 @@ export async function listModels({
   }
 
   const key = String(apiKey ?? '').trim();
-  if (def.needsKey && !key) {
+  if (def.needsKey && !def.keyOptional && !key) {
     throw createError({ code: ERROR_CODES.CONFIG, provider: def.label, detail: 'нет ключа' });
   }
 
