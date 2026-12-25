@@ -75,6 +75,17 @@ export const PROVIDERS = [
     docs: 'https://opencode.ai/docs/console/models/'
   },
   {
+    id: 'opencode-go',
+    label: 'OpenCode Go',
+    protocol: 'openai',
+    // Go — отдельная подписка OpenCode и отдельный путь: и чат, и список
+    // моделей живут под /inference/go/... (доки, 25.12.2026).
+    chatUrl: 'https://opencode.ai/inference/go/openai/v1/chat/completions',
+    modelsUrl: 'https://opencode.ai/inference/go/v1/models',
+    needsKey: true,
+    docs: 'https://opencode.ai/docs/console/go/'
+  },
+  {
     id: 'groq',
     label: 'Groq',
     protocol: 'openai',

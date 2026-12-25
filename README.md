@@ -4,8 +4,8 @@
 провайдеры, список моделей с самого провайдера, ошибки по кодам.
 
 Без сборки, без зависимостей, без `node_modules`: файлы как есть, ESM, работает
-в service worker. 12 провайдеров — OpenAI, Claude, DeepSeek, OpenRouter,
-OpenCode Zen, Groq, Grok, Gemini, Mistral, Ollama, LM Studio и свой
+в service worker. 13 провайдеров — OpenAI, Claude, DeepSeek, OpenRouter,
+OpenCode Zen, OpenCode Go, Groq, Grok, Gemini, Mistral, Ollama, LM Studio и свой
 OpenAI-совместимый шлюз.
 
 ```js
@@ -155,6 +155,7 @@ await complete({ ... , tools: [{ type: 'function', function: { name, description
 | `deepseek` | openai | да | — |
 | `openrouter` | openai | да | 465 моделей в списке; окно контекста приходит в `context_length` |
 | `opencode` | openai | да | Zen: чат — `/inference/openai/v1/chat/completions`, список — `/inference/v1/models` |
+| `opencode-go` | openai | да | Go: отдельная подписка, пути под `/inference/go/…` |
 | `groq` | openai | да | — |
 | `grok` | openai | да | — |
 | `gemini` | openai | да | у OpenAI-слоя **нет** списка моделей; список с родного `/v1beta/models`, ключ в `?key=` |

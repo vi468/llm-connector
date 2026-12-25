@@ -56,6 +56,18 @@ test('LLM-PROVIDERS #5: у Zen разные пути для чата и спис
   assert.match(zen.modelsUrl, /\/inference\/v1\/models$/);
 });
 
+test('LLM-PROVIDERS #7: у OpenCode Go свои пути под /inference/go', () => {
+  // У Go отдельная подписка и отдельный шлюз: чат — OpenAI-совместимый
+  // /inference/go/openai/v1/chat/completions, список — /inference/go/v1/models.
+  // Смешать с Zen (opencode) значило бы получить 404 вместо ответа.
+  const go = getProvider('opencode-go');
+  assert.ok(go);
+  assert.equal(go.protocol, 'openai');
+  assert.equal(go.needsKey, true);
+  assert.match(go.chatUrl, /\/inference\/go\/openai\/v1\/chat\/completions$/);
+  assert.match(go.modelsUrl, /\/inference\/go\/v1\/models$/);
+});
+
 test('LLM-PROVIDERS #6: незнакомый id не подменяется молча', () => {
   assert.equal(getProvider('nope'), null);
   assert.equal(getProvider(''), null);

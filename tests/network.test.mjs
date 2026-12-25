@@ -249,6 +249,19 @@ test('LLM-NET #13: у Google список берётся с родного эн�
   assert.equal(models[0].contextWindow, 1048576);
 });
 
+test('LLM-NET #13б: у OpenCode Go список — limit.context, подпись из name', async () => {
+  const fetchImpl = fakeFetch({
+    body: { data: [{ id: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash 1214', limit: { context: 1000000, output: 384000 } }] }
+  });
+
+  const models = await listModels({ provider: 'opencode-go', apiKey: 'go-key', fetchImpl });
+
+  const [{ url, init }] = fetchImpl.calls;
+  assert.equal(url, 'https://opencode.ai/inference/go/v1/models');
+  assert.equal(init.headers.Authorization, 'Bearer go-key');
+  assert.deepEqual(models, [{ id: 'deepseek-v4.1-flash', label: 'DeepSeek V4.1 Flash 1214', contextWindow: 1000000 }]);
+});
+
 test('LLM-NET #14: у локального сервера совет другой — «запущен ли он», а не «интернет»', async () => {
   const failingFetch = async () => {
     throw new TypeError('fetch failed');

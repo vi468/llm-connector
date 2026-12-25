@@ -483,9 +483,9 @@ export function parseModelsResponse(data, { protocol = 'openai', idPrefix = '' }
       id,
       label: modelLabel({ id, label: display }),
       // Имя поля у провайдеров разное: context_length у OpenRouter,
-      // inputTokenLimit у Google.
+      // inputTokenLimit у Google, limit.context у OpenCode и Go.
       contextWindow: contextWindowOf({
-        contextWindow: item.context_length ?? item.contextWindow ?? item.inputTokenLimit ?? 0
+        contextWindow: item.context_length ?? item.contextWindow ?? item.inputTokenLimit ?? item.limit?.context ?? 0
       })
     });
   }
