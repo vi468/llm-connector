@@ -76,6 +76,18 @@ function authHeaders(def, apiKey) {
 }
 
 /**
+ * Заголовок сессии, если провайдер его ждёт. У OpenCode Go без него запрос
+ * отклоняется (400 MissingSessionID), а Console по нему греет кэш. Значение
+ * должно быть один на беседу и не меняться между запросами — это дело
+ * вызывающего (у расширения это id канала).
+ */
+function sessionHeaders(def, sessionId) {
+  const id = String(sessionId ?? '').trim();
+  if (!def.sessionHeader || !id) return {};
+  return { [def.sessionHeader]: id };
+}
+
+/**
  * Запрос с таймаутом и приведением любого сбоя к нашей ошибке.
  * Возвращает разобранный JSON.
  */
@@ -234,12 +246,13 @@ export async function complete({
   toolChoice,
   extra = {},
   chatUrl = '',
+  sessionId = '',
   timeoutMs = 0,
   fetchImpl
 } = {}) {
   const { def, url, selected, key, list } = prepareCall({ provider, apiKey, model, chatUrl, prompt, messages, tools });
 
-  const headers = authHeaders(def, key);
+  const headers = { ...authHeaders(def, key), ...sessionHeaders(def, sessionId) };
   const budget = Math.round(Number(maxTokens) || 0);
   const request = {
     url,
@@ -309,6 +322,7 @@ export async function stream({
   toolChoice,
   extra = {},
   chatUrl = '',
+  sessionId = '',
   timeoutMs = 0,
   onEvent,
   fetchImpl
@@ -329,7 +343,7 @@ export async function stream({
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), duration);
 
-  const headers = { ...authHeaders(def, key), Accept: 'text/event-stream' };
+  const headers = { ...authHeaders(def, key), ...sessionHeaders(def, sessionId), Accept: 'text/event-stream' };
   const body = def.protocol === 'anthropic'
     ? buildMessagesBody({
       model: selected,

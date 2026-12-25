@@ -59,6 +59,32 @@ test('LLM-NET #1: OpenAI-совместимый вызов — адрес, за�
   ]);
 });
 
+test('LLM-NET #1б: OpenCode Go получает x-opencode-session из sessionId', async () => {
+  // Go без этого заголовка отвечает 400 MissingSessionID. Значение — стабильный
+  // id беседы; модуль только передаёт его и не выдумывает новый на запрос.
+  const fetchImpl = fakeFetch({ body: OPENAI_OK });
+  await complete({
+    provider: 'opencode-go',
+    apiKey: 'go-key',
+    model: 'deepseek-v4.1-flash',
+    prompt: 'Привет',
+    sessionId: 'ses_86179879',
+    fetchImpl
+  });
+
+  const [{ init }] = fetchImpl.calls;
+  assert.equal(init.headers['x-opencode-session'], 'ses_86179879');
+  assert.equal(init.headers.Authorization, 'Bearer go-key', 'ключ остался на месте');
+
+  const noSession = fakeFetch({ body: OPENAI_OK });
+  await complete({
+    provider: 'openai', apiKey: 'sk', model: 'gpt-4o-mini', prompt: 'Привет',
+    sessionId: 'ses_86179879', fetchImpl: noSession
+  });
+  assert.equal('x-opencode-session' in noSession.calls[0].init.headers, false,
+    'чужим провайдерам заголовок OpenCode не нужен');
+});
+
 test('LLM-NET #2: у Claude свои заголовки и своё поле system', async () => {
   const fetchImpl = fakeFetch({
     body: { content: [{ type: 'text', text: 'Готово' }], stop_reason: 'end_turn', usage: { input_tokens: 3, output_tokens: 2 } }

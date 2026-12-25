@@ -1,6 +1,6 @@
 {
   "name": "llm-connector",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Подключение к LLM-провайдерам для расширений Chrome (MV3): один код на все провайдеры, список моделей с провайдера, ошибки по кодам",
   "type": "module",
   "exports": "./index.js",

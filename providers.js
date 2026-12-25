@@ -72,6 +72,9 @@ export const PROVIDERS = [
     chatUrl: 'https://opencode.ai/inference/openai/v1/chat/completions',
     modelsUrl: 'https://opencode.ai/inference/v1/models',
     needsKey: true,
+    // OpenCode просит стабильный id беседы: у Go он обязателен, у Console
+    // помогает кэшу промпта. Заголовок ставит index.js, если передан sessionId.
+    sessionHeader: 'x-opencode-session',
     docs: 'https://opencode.ai/docs/console/models/'
   },
   {
@@ -83,6 +86,9 @@ export const PROVIDERS = [
     chatUrl: 'https://opencode.ai/inference/go/openai/v1/chat/completions',
     modelsUrl: 'https://opencode.ai/inference/go/v1/models',
     needsKey: true,
+    // Go без x-opencode-session отвечает 400 MissingSessionID и не маршрутизирует
+    // запрос. Один стабильный id на беседу — его передаёт приложение.
+    sessionHeader: 'x-opencode-session',
     docs: 'https://opencode.ai/docs/console/go/'
   },
   {

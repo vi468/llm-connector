@@ -227,3 +227,24 @@ test('STREAM #11: у Anthropic инструменты не притворяют�
     }
   );
 });
+
+
+test('STREAM #12: в потоке OpenCode Go тоже уходит x-opencode-session', async () => {
+  // Поток — отдельная ветка заголовков: забытый в ней sessionId давал бы ту же
+  // ошибку 400 MissingSessionID только на живой генерации, а не на «Сжать».
+  const fetchImpl = streamFetch([
+    'data: {"choices":[{"delta":{"content":"Ок"}}]}\n\n',
+    'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n'
+  ]);
+
+  await stream({
+    provider: 'opencode-go',
+    apiKey: 'go-key',
+    model: 'deepseek-v4.1-flash',
+    prompt: 'Привет',
+    sessionId: 'ses_86179879',
+    fetchImpl
+  });
+
+  assert.equal(fetchImpl.calls[0].init.headers['x-opencode-session'], 'ses_86179879');
+});

@@ -52,6 +52,7 @@ cp -r llm-connector ~/dev/<расширение>/llm
 | `prompt` / `messages` | — | что спросить; `messages` — для диалога |
 | `maxTokens` | 0 (не отправлять) | у Claude подставится 4096, поле обязательно |
 | `timeoutMs` | 60 000 облако, 180 000 локально | холодный старт локальной модели — десятки секунд |
+| `sessionId` | `''` | стабильный id беседы; у OpenCode Go уходит в `x-opencode-session` (обязателен), у Zen помогает кэшу. Один id на беседу, не новый на каждый запрос |
 | `fetchImpl` | `globalThis.fetch` | подмена для тестов |
 
 ### Модель
@@ -155,7 +156,7 @@ await complete({ ... , tools: [{ type: 'function', function: { name, description
 | `deepseek` | openai | да | — |
 | `openrouter` | openai | да | 465 моделей в списке; окно контекста приходит в `context_length` |
 | `opencode` | openai | да | Zen: чат — `/inference/openai/v1/chat/completions`, список — `/inference/v1/models` |
-| `opencode-go` | openai | да | Go: отдельная подписка, пути под `/inference/go/…` |
+| `opencode-go` | openai | да | Go: отдельная подписка, пути под `/inference/go/…`; обязателен `x-opencode-session` (через `sessionId`) |
 | `groq` | openai | да | — |
 | `grok` | openai | да | — |
 | `gemini` | openai | да | у OpenAI-слоя **нет** списка моделей; список с родного `/v1beta/models`, ключ в `?key=` |
