@@ -33,6 +33,40 @@ test('LLM-PROTOCOL #2: без maxTokens поле не отправляется',
   assert.deepEqual(body.messages, [{ role: 'user', content: 'x' }]);
 });
 
+test('LLM-PROTOCOL #2б: массив частей с картинкой не превращается в [object Object]', () => {
+  // Так уходит результат read_image: сначала текст, потом image_url. Провайдер
+  // понимает массив частей; строка из object-ов не показывает картинку вообще.
+  const body = buildChatBody({
+    model: 'm',
+    messages: [{
+      role: 'tool',
+      tool_call_id: 'call_1',
+      content: [
+        { type: 'text', text: 'Открываю картинку' },
+        { type: 'image_url', image_url: { url: 'https://cdn.example/mem.png' } }
+      ]
+    }]
+  });
+
+  assert.deepEqual(body.messages[0].content, [
+    { type: 'text', text: 'Открываю картинку' },
+    { type: 'image_url', image_url: { url: 'https://cdn.example/mem.png' } }
+  ]);
+  assert.equal(body.messages[0].role, 'tool');
+  assert.equal(body.messages[0].tool_call_id, 'call_1');
+});
+
+test('LLM-PROTOCOL #2в: обычная строка и пустые части обрабатываются как раньше', () => {
+  const body = buildChatBody({
+    model: 'm',
+    messages: [
+      { role: 'user', content: 'привет' },
+      { role: 'user', content: [{ type: 'text', text: '' }, null, { type: 'image_url', image_url: {} }] }
+    ]
+  });
+  assert.deepEqual(body.messages, [{ role: 'user', content: 'привет' }]);
+});
+
 test('LLM-PROTOCOL #3: ответ разбирается в текст, обрыв помечается', () => {
   const ok = parseChatResponse({
     choices: [{ message: { content: '<b>Заголовок</b>' }, finish_reason: 'stop' }],

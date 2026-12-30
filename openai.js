@@ -8,6 +8,41 @@ import { extractMessageText, normalizeUsage } from './text.js';
 import { ERROR_CODES, createError } from './errors.js';
 
 /**
+ * Содержимое сообщения в формате OpenAI.
+ *
+ * Строка остаётся строкой (так дешевле и совместимее), а массив частей
+ * (`text` + `image_url`) нельзя прогонять через `String`: из него получалось
+ * `[object Object],[object Object]`, и картинка из результата `read_image`
+ * превращалась в мусор. Это проверено на живом OpenRouter-пути: инструмент
+ * возвращал image_url, а до провайдера доходил текст из object-ов.
+ */
+function contentParts(content) {
+  return content
+    .map((part) => {
+      if (typeof part === 'string') return part ? { type: 'text', text: part } : null;
+      if (!part || typeof part !== 'object') return null;
+      if (part.type === 'text') {
+        const text = typeof part.text === 'string' ? part.text : String(part.text ?? '');
+        return text ? { ...part, text } : null;
+      }
+      if (part.type === 'image_url') {
+        const url = typeof part.image_url === 'string' ? part.image_url : part.image_url?.url;
+        if (typeof url !== 'string' || !url.trim()) return null;
+        return {
+          ...part,
+          type: 'image_url',
+          image_url: {
+            ...(part.image_url && typeof part.image_url === 'object' ? part.image_url : {}),
+            url: url.trim()
+          }
+        };
+      }
+      return { ...part };
+    })
+    .filter(Boolean);
+}
+
+/**
  * Тело запроса. `system` уходит отдельным сообщением — так системный промпт
  * попадает в свою роль, а не в пользовательский текст.
  *
@@ -32,14 +67,20 @@ export function buildChatBody({
   if (system) list.push({ role: 'system', content: String(system) });
 
   for (const message of messages) {
-    const content = typeof message === 'string' ? message : message?.content;
+    const rawContent = typeof message === 'string' ? message : message?.content;
+    const content = Array.isArray(rawContent) ? contentParts(rawContent) : rawContent;
     // Сообщение с вызовом инструмента текста не имеет — это нормальный ход
     // диалога, а не пустое сообщение.
     const hasToolCalls = Array.isArray(message?.tool_calls) && message.tool_calls.length > 0;
-    if (!content && !hasToolCalls && !message?.tool_call_id) continue;
+    const hasContent = Array.isArray(content) ? content.length > 0 : Boolean(content);
+    if (!hasContent && !hasToolCalls && !message?.tool_call_id) continue;
 
     const prepared = { role: message?.role || 'user' };
-    if (content !== undefined && content !== null) prepared.content = String(content);
+    if (Array.isArray(content)) {
+      if (content.length > 0) prepared.content = content;
+    } else if (content !== undefined && content !== null) {
+      prepared.content = String(content);
+    }
     if (hasToolCalls) prepared.tool_calls = message.tool_calls;
     if (message?.tool_call_id) prepared.tool_call_id = String(message.tool_call_id);
     if (message?.name) prepared.name = String(message.name);
